@@ -219,73 +219,21 @@ in the live checkout (§0). Reference the issue in the PR body
 
 ## 3. Backups live in Unraid, not here
 
-The backup job is a **User Scripts** plugin entry, scheduled **weekly**
-(Sundays 04:30 via `/etc/cron.weekly`):
+The weekly backup is the User Scripts entry **Backup to Time Capsule**, with its
+real target in `/boot/config/homelab-backup.conf` (`chmod 600`). It is
+deliberately **not** mirrored into the repo: the plugin owns it, and `/boot` is
+itself backed up. Do not re-add `backup_script.sh` here.
 
-```
-/boot/config/plugins/user.scripts/scripts/Backup to Time Capsule/script
-/boot/config/plugins/user.scripts/schedule.json          # frequency: weekly
-/boot/config/homelab-backup.conf                         # real LAN target, chmod 600
-```
+The Time Capsule share holds every secret on the server; anyone with its
+password or the disk itself has them all.
 
-This is deliberately **not** mirrored into the repo — the plugin owns it, and
-`/boot` is itself backed up. Do not re-add `backup_script.sh` here.
+Unraid and the Pi are the LAN's only DNS servers. **Never let both hosts'
+Pi-holes be down at once.** The backup and the stack scripts stop Unraid's
+`network-services` only while the Pi's Pi-hole answers.
 
-Change the schedule in the Unraid UI. If editing `schedule.json` by hand, also
-copy it to `/tmp/user.scripts/schedule.json` — the runtime reads the cached copy
-and only refreshes it when missing.
-
-**What it backs up** (the bar: everything needed to rebuild the configuration
-as it was; not history, logs, caches, or anything an app re-downloads):
-
-```
-<TC share>/
-├── unraid-backups/
-│   ├── usb-config/           /boot
-│   ├── appdata/              /mnt/user/appdata, minus excludes
-│   ├── immich-db/            newest nightly Immich dump (its Postgres is on
-│   │                         the array, outside appdata)
-│   ├── permissions.txt.gz    mode/uid/gid of every appdata file
-│   └── _versions/<date>/     files replaced or deleted, kept 30 days
-└── rpi3-backups/
-    ├── network-services/     the Pi's ~/homelab/network-services, pulled over
-    │                         SSH as rpi3 (read-only on the Pi)
-    ├── permissions.txt.gz
-    └── _versions/<date>/
-```
-
-Excluded: `.git`, `MediaCover/`, logs, Plex cache/transcodes, Immich ML cache,
-Pi-hole's query log (`pihole-FTL.db`), its compiled blocklists (`gravity*.db`,
-`listsCache/`; subscriptions and allow/deny lists are kept in
-`gravity_backups/`, and `pihole -g` rebuilds the rest), and Home Assistant
-history (`mariadb-ha/`, InfluxDB's `engine/`; InfluxDB's users, buckets and
-tokens are kept). Plex `Metadata/` and `Plug-in Support/` are **kept**: the
-latter holds watch history and is not regenerable. On the Pi, `swag/` is also
-skipped (a copy of Unraid's).
-
-**Restoring permissions:** the share keeps neither modes nor owners, so a
-restored WireGuard or SWAG key would come back world-readable. After copying
-files back, run from `/mnt/user/appdata` (Unraid) or `/home/rpi3` (Pi, with
-sudo):
-
-```bash
-zcat <backup>/permissions.txt.gz | while read -r m u g p; do
-  [ -e "$p" ] && chown -h "$u:$g" "$p" && chmod "$m" "$p"; done
-```
-
-rsync runs with `--modify-window=1`: the Time Capsule keeps whole-second
-timestamps, and without it every file looks changed each week.
-
-**Transport:** the Time Capsule runs its own Samba server (since 2026-09), so
-it is mounted `vers=3.1.1,seal`: password-authenticated and encrypted on the
-wire. That Samba refuses SMBv1, so the old `vers=1.0,sec=none` mount fails with
-`mount error(95)`. The share still holds every secret on the server; anyone
-with its password or the disk itself has them all.
-
-**DNS guard:** Unraid and the Pi are the LAN's only DNS servers. The script stops
-`network-services` only while the Pi's Pi-hole answers (`PI_DNS_HOST` in
-`homelab-backup.conf`), and a watchdog restarts it early if the Pi stops
-answering. Never let both hosts' Pi-holes be down at once.
+What the backup copies and excludes, how it mounts the share, and how to
+restore (permissions included) are in
+[UNRAID.md → Backup to Time Capsule](UNRAID.md#backup-to-time-capsule).
 
 ---
 
@@ -316,11 +264,6 @@ Compose does **not** notice a changed `ip_range` or subnet on an existing
 network; it silently keeps the old one. Changing either needs a full Docker
 Stacks Down/Up (and `docker compose down`/`up` of `network-services` on the
 Pi), then `docker network inspect` to confirm.
-
-The weekly backup runs with `STOP_STACKS=1`, so databases (Plex, `*arr` sqlite,
-MariaDB, InfluxDB, Nextcloud) are copied with their stacks down. The exception is
-`network-services`, which is copied live if the Pi's Pi-hole isn't answering (DNS
-guard, §3). With `STOP_STACKS=0` everything is copied live.
 
 ---
 

@@ -3,7 +3,7 @@
 How the Unraid server around these four stacks is set up: what lives on the
 flash drive, the User Scripts that start, stop and back up the stacks, and how
 to update the OS. Backup contents and restore steps are in
-[CLAUDE.md §3](CLAUDE.md#3-backups-live-in-unraid-not-here).
+[Backup to Time Capsule](#backup-to-time-capsule).
 
 Nothing on `/boot` is tracked here. It is backed up weekly to the Time Capsule
 (`unraid-backups/usb-config/`) along with everything else.
@@ -200,6 +200,75 @@ Change stack behaviour in the shared file, not in the scripts, so all three
 stay in step. The file sits outside `user.scripts/scripts/` so it isn't listed
 in the UI as a runnable script. `PI_DNS_HOST` comes from
 `homelab-backup.conf`.
+
+---
+
+## Backup to Time Capsule
+
+The User Script of that name, weekly on Sundays at 04:30 (via
+`/etc/cron.weekly`). Its real target (Time Capsule host, share, credentials)
+and `PI_DNS_HOST` are in `/boot/config/homelab-backup.conf`, `chmod 600`. The
+script is deliberately not in the repo: the plugin owns it, and `/boot` is
+itself backed up.
+
+**What it backs up.** The bar: everything needed to rebuild the configuration
+as it was; not history, logs, caches, or anything an app re-downloads.
+
+```
+<TC share>/
+├── unraid-backups/
+│   ├── usb-config/           /boot
+│   ├── appdata/              /mnt/user/appdata, minus excludes
+│   ├── immich-db/            newest nightly Immich dump (its Postgres is on
+│   │                         the array, outside appdata)
+│   ├── permissions.txt.gz    mode/uid/gid of every appdata file
+│   └── _versions/<date>/     files replaced or deleted, kept 30 days
+└── rpi3-backups/
+    ├── network-services/     the Pi's ~/homelab/network-services, pulled over
+    │                         SSH as rpi3 (read-only on the Pi)
+    ├── permissions.txt.gz
+    └── _versions/<date>/
+```
+
+Excluded: `.git`, `MediaCover/`, logs, Plex cache/transcodes, Immich ML cache,
+Pi-hole's query log (`pihole-FTL.db`), its compiled blocklists (`gravity*.db`,
+`listsCache/`; subscriptions and allow/deny lists are kept in
+`gravity_backups/`, and `pihole -g` rebuilds the rest), and Home Assistant
+history (`mariadb-ha/`, InfluxDB's `engine/`; InfluxDB's users, buckets and
+tokens are kept). Plex `Metadata/` and `Plug-in Support/` are **kept**: the
+latter holds watch history and is not regenerable. On the Pi, `swag/` is also
+skipped (a copy of Unraid's).
+
+**Stacks are stopped first.** The script runs with `STOP_STACKS=1`, so
+databases (Plex, `*arr` sqlite, MariaDB, InfluxDB, Nextcloud) are copied with
+their stacks down. The exception is `network-services`, which is copied live if
+the Pi's Pi-hole isn't answering: `stop_stacks --watchdog` (see
+[Shared stack functions](#shared-stack-functions)) stops it only while the Pi
+answers, and restarts it early if the Pi stops answering. With `STOP_STACKS=0`
+everything is copied live.
+
+**Transport.** The Time Capsule runs its own Samba server (since 2026-09), so
+it is mounted `vers=3.1.1,seal`: password-authenticated and encrypted on the
+wire. That Samba refuses SMBv1, so the old `vers=1.0,sec=none` mount fails with
+`mount error(95)`. The share still holds every secret on the server; anyone
+with its password or the disk itself has them all.
+
+rsync runs with `--modify-window=1`: the Time Capsule keeps whole-second
+timestamps, and without it every file looks changed each week.
+
+### Restoring
+
+Copy files back from the share, then restore their permissions. The share
+keeps neither modes nor owners, so a restored WireGuard or SWAG key would come
+back world-readable. Run from `/mnt/user/appdata` (Unraid) or `/home/rpi3`
+(Pi, with sudo):
+
+```bash
+zcat <backup>/permissions.txt.gz | while read -r m u g p; do
+  [ -e "$p" ] && chown -h "$u:$g" "$p" && chmod "$m" "$p"; done
+```
+
+A file replaced or deleted in the last 30 days is under `_versions/<date>/`.
 
 ---
 
