@@ -221,20 +221,23 @@ Down/Up a network change needs are in the `add-service` skill.
 
 ---
 
-## 5. Outstanding
+## 5. Published history is permanent
 
-A history rewrite is **pending**: earlier commits in the repo's history carry
-service config files that predate this policy, plus ~1.6 GB of
-Home Assistant backup tarballs. Untracking them stopped the bleeding; it did not
-remove them from GitHub.
+Commits before the deny-by-default `.gitignore` (`54e0cc0`, 2026-08) carry
+service config files with credentials and real addresses, plus ~1.6 GB of
+Home Assistant backup tarballs. **Treat all of it as public, for good.**
 
-Sequence, in order — rotation first, because a force-push does not un-leak
-anything already scraped:
+The history is **not** going to be rewritten (#16). GitHub keeps a
+`refs/pull/<N>/head` ref for every pull request; a force-push can't move or
+delete them, and each reaches the whole pre-policy history. A rewrite would
+also mean hard-resetting the live checkouts (§0). The defence is rotation:
+everything that was published has been rotated, so what history shows is dead.
 
-1. Rotate every credential that ever appeared in a tracked file.
-2. `git clone --mirror`, `git filter-repo --invert-paths` the offending paths.
-3. `git push --force --mirror`, then re-clone anywhere else the repo exists.
-
-The working rotation checklist is kept **out of this repo** — it names live
-systems and belongs with the secrets, not next to them. Until step 3 lands,
-assume anything committed before this policy is public.
+- **A credential that reaches a commit is burned. Rotate it**; deleting or
+  reverting the file leaves it readable through the PR refs.
+- **What can't be rotated is accepted as known:** the DuckDNS hostname, LAN
+  addresses and topology, account usernames. Depend on authentication, not on
+  these staying secret.
+- The concrete findings (which key, where it's used, rotated or accepted) live
+  in `/mnt/user/appdata/ROTATION-CHECKLIST.md`: outside the repo, inside the
+  backup (§3). Don't copy them into the repo or an issue.
