@@ -846,20 +846,29 @@ recyclarr:
 #### Post-Deployment Configuration
 
 1. **Create Recyclarr Configuration**:
-   Create `./recyclarr/recyclarr.yml`:
-   
-   The configuration in use can be found in this repository at [media-services/recyclarr/recyclarr.yml](https://github.com/pagrossi91/home-lab/blob/master/media-services/recyclarr/recyclarr.yml).
+   Create `./recyclarr/recyclarr.yml` (Recyclarr v8 format).
+
+   It isn't in this repository: each instance's `api_key` is a Sonarr or Radarr API key, so the file is never committed (see `CLAUDE.md` → Never allow-list). The Time Capsule backup holds the live copy. It syncs one TRaSH profile set per instance, each with the guide's default custom-format groups and `reset_unmatched_scores` on:
+
+   | Instance | `base_url` | Quality profile(s) |
+   |---|---|---|
+   | `sonarr` | `http://sonarr:8989` | WEB-1080p (Alternative) |
+   | `sonarr4k` | `http://sonarr4k:8989` | WEB-2160p (Alternative) |
+   | `radarr` | `http://radarr:7878` | Remux + WEB 1080p |
+   | `radarr4k` | `http://radarr4k:7878` | Remux 2160p (Alternative), Remux + WEB 2160p |
+
+   Use each app's container port, not its published host port. Recyclarr reaches the apps over the `vpn` network, so `sonarr4k:8990` and `radarr4k:7879` (the host side of `8990:8989` and `7879:7878`) refuse the connection.
+
+   To rebuild it, start from the official template for each profile (`docker exec recyclarr recyclarr config list templates`, then `config create -t <name>`). Merge them into one file, then add each instance's API key from its `config.xml`.
 
 2. **Run Recyclarr**:
    ```bash
+   docker exec recyclarr recyclarr sync --preview   # check first
    docker exec recyclarr recyclarr sync
    ```
+   In the preview, a profile marked `Change Reason: New` means Recyclarr didn't match an existing profile and will create a second one. Check the trash_id and instance before syncing.
 
-3. **Schedule Regular Updates**: (OPTIONAL, NOT CONFIGURED)
-   ```bash
-   # Add to crontab for weekly updates
-   0 2 * * 1 docker exec recyclarr recyclarr sync
-   ```
+3. **Scheduled sync**: the container's built-in cron runs `recyclarr sync` daily at midnight. No host crontab is needed.
 
 ## 🌐 Network Configuration Deep Dive
 
