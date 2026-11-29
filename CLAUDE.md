@@ -241,3 +241,19 @@ everything that was published has been rotated, so what history shows is dead.
 - The concrete findings (which key, where it's used, rotated or accepted) live
   in `/mnt/user/appdata/ROTATION-CHECKLIST.md`: outside the repo, inside the
   backup (§3). Don't copy them into the repo or an issue.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues (`pagrossi91/home-lab`), driven with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` plus `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
