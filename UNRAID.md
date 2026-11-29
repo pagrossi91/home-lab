@@ -251,7 +251,8 @@ everything is copied live.
 it is mounted `vers=3.1.1,seal`: password-authenticated and encrypted on the
 wire. That Samba refuses SMBv1, so the old `vers=1.0,sec=none` mount fails with
 `mount error(95)`. The share still holds every secret on the server; anyone
-with its password or the disk itself has them all.
+with its password or the disk itself has them all. How the Samba is installed,
+and that an Apple firmware update removes it, is in [TIMECAPSULE.md](TIMECAPSULE.md).
 
 rsync runs with `--modify-window=1`: the Time Capsule keeps whole-second
 timestamps, and without it every file looks changed each week.

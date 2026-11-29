@@ -20,6 +20,7 @@
 !/CLAUDE.md
 !/README.md
 !/UNRAID.md
+!/TIMECAPSULE.md
 # Claude Code project skills only; .claude/settings*.json can hold secrets
 !/.claude/
 /.claude/*
