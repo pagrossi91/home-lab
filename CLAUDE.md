@@ -88,8 +88,8 @@ no substitution. Replace with a placeholder and say where the real value lives:
 
 Use `192.168.X.X`, `<LAN_IP>`, or `yourdomain.duckdns.org` in docs and examples.
 
-**Not secret, keep them readable:** Docker bridge addresses (`172.18.0.0/16`,
-`172.19.0.0/16`, `172.21.0.0/16`) and container names (`mosquitto-mqtt`,
+**Not secret, keep them readable:** Docker bridge addresses (`172.18`–`172.22`
+and `172.31.0.0/24`, see §4) and container names (`mosquitto-mqtt`,
 `sonarr`). They describe internal topology, reveal nothing about the network,
 and the config is unreadable without them.
 
@@ -167,7 +167,7 @@ pure bloat).
 
 ```bash
 git status                                   # nothing unexpected staged
-git ls-files                                 # should stay ~30 files
+git ls-files                                 # a few dozen files; hundreds means a data dir slipped in
 git check-ignore -v --no-index <path>        # confirm a path is covered
 ```
 
@@ -280,16 +280,17 @@ network; it silently keeps the old one. Changing either needs a full Docker
 Stacks Down/Up (and `docker compose down`/`up` of `network-services` on the
 Pi), then `docker network inspect` to confirm.
 
-Databases (Plex, `*arr` sqlite, MariaDB, InfluxDB, Nextcloud) are copied live by
-default. For a consistent backup set `STOP_STACKS=1` in the backup script, which
-brings the stacks down first.
+The weekly backup runs with `STOP_STACKS=1`, so databases (Plex, `*arr` sqlite,
+MariaDB, InfluxDB, Nextcloud) are copied with their stacks down. The exception is
+`network-services`, which is copied live if the Pi's Pi-hole isn't answering (DNS
+guard, §3). With `STOP_STACKS=0` everything is copied live.
 
 ---
 
 ## 5. Outstanding
 
-A history rewrite is **pending**: earlier commits on `master`, `unraid`, and
-`pihole` carry service config files that predate this policy, plus ~1.6 GB of
+A history rewrite is **pending**: earlier commits in the repo's history carry
+service config files that predate this policy, plus ~1.6 GB of
 Home Assistant backup tarballs. Untracking them stopped the bleeding; it did not
 remove them from GitHub.
 
