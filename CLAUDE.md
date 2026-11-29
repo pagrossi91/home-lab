@@ -23,6 +23,42 @@ private to one machine's agent and isn't backed up with the repo.
 
 ---
 
+## 0. This checkout is production
+
+`/mnt/user/appdata/homelab` is not a development clone; it is the live
+appdata. The stacks run from these directories, Compose Manager's array-stop
+hook runs `compose stop` on them, and Docker Stacks Up deploys whatever is in
+this working tree, uncommitted edits included. The Pi's `~/homelab` checkout is
+live the same way.
+
+Anything that rewrites the working tree changes files under running
+containers, and git deletes every file the new commit doesn't track. A
+`git pull` on 2026-10-08 deleted 2,982 files this way, the Recyclarr config
+among them (#15).
+
+- **Keep this checkout on `main`.** Never `git checkout` / `git switch` another
+  branch here, and don't run `reset --hard`, `stash`, `clean`, `rebase`, or
+  `restore .` in it.
+- **Do branch work in a worktree beside it:**
+  `git worktree add ../homelab-wt<issue#> -b <issue#>-<short-name> main`, then
+  `git worktree remove ../homelab-wt<issue#>` once the branch is merged.
+- **Never run `docker compose` in a worktree.** The Compose project name comes
+  from the directory name (or the file's `name:`), so a worktree's
+  `network-services/` *is* the live `network-services` project, and with no
+  `.env` there its mount paths resolve wrong.
+- **The live checkout moves only by `git pull --ff-only` after a merge.**
+  First check what the pull would delete:
+
+  ```bash
+  git fetch origin
+  git diff --name-only --no-renames --diff-filter=D HEAD origin/main
+  ```
+
+  If that lists a file a service still uses, copy it aside and put it back
+  after the pull.
+
+---
+
 ## 1. Never expose real WAN/LAN addresses or secrets
 
 Real WAN hostnames, LAN IPs, credentials, API keys, and tokens must not appear
@@ -175,7 +211,8 @@ git check-ignore -v --no-index <path>        # confirm a path is covered
 without it a tracked secret looks clean.
 
 **Branches** are named `<issue#>-<short-name>` (e.g. `1-fixed-container-ips`)
-so each one traces back to its issue. Reference the issue in the PR body
+so each one traces back to its issue, and are checked out in a worktree, never
+in the live checkout (§0). Reference the issue in the PR body
 (`Closes #1`) so merging closes it.
 
 ---
