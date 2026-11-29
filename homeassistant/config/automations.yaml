@@ -50,31 +50,30 @@
 - id: '1721268127220'
   alias: Hutch on for evening
   description: ''
-  trigger:
-  - platform: sun
-    event: sunset
-    offset: -00:30:00
-  condition: []
-  action:
-  - service: switch.turn_on
-    metadata: {}
+  triggers:
+  - trigger: time
+    at: 09:30:00
+  conditions: []
+  actions:
+  - metadata: {}
     data: {}
     target:
       entity_id: switch.hutch
+    action: switch.turn_on
   mode: single
 - id: '1721268165405'
   alias: Hutch off at night
   description: ''
-  trigger:
-  - platform: time
-    at: '23:00:00'
-  condition: []
-  action:
-  - service: switch.turn_off
-    metadata: {}
+  triggers:
+  - at: '21:30:00'
+    trigger: time
+  conditions: []
+  actions:
+  - metadata: {}
     data: {}
     target:
       entity_id: switch.hutch
+    action: switch.turn_off
   mode: single
 - id: '1721268548576'
   alias: Front Lights on for evening
@@ -89,7 +88,8 @@
     data:
       brightness_pct: 30
     target:
-      entity_id: light.front_lights
+      entity_id:
+      - light.front_lights
     action: light.turn_on
   mode: single
 - id: '1721268714482'
