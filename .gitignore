@@ -20,6 +20,10 @@
 !/CLAUDE.md
 !/README.md
 !/UNRAID.md
+# Claude Code project skills only; .claude/settings*.json can hold secrets
+!/.claude/
+/.claude/*
+!/.claude/skills/
 !/cloud/
 !/homeassistant/
 !/media-services/
