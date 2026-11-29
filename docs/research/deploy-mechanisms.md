@@ -19,7 +19,8 @@ versions listed. Anything not confirmed from a primary source is marked
 - [4. Komodo](#4-komodo)
 - [5. Portainer stacks from git](#5-portainer-stacks-from-git)
 - [6. Doco-CD](#6-doco-cd)
-- [7. Others looked at briefly](#7-others-looked-at-briefly)
+- [7. Dockhand](#7-dockhand)
+- [8. Others looked at briefly](#8-others-looked-at-briefly)
 - [Rollback: what no mechanism gives you](#rollback-what-no-mechanism-gives-you)
 - [What CI/CD would and wouldn't add](#what-cicd-would-and-wouldnt-add)
 - [Open questions for the decision ticket](#open-questions-for-the-decision-ticket)
@@ -96,6 +97,7 @@ tool comparison:
 | **4. Komodo** | Clones into Periphery's dir; `git checkout -f` + `pull --rebase --force`; untracked survive, **Reclone deletes the folder** | Pin `commit`, redeploy | Core + one Periphery per host (built for it) | Komodo variables/secrets (UI, Core or Periphery config), written to `.env` | Periphery as container; root dir must be off RAM | Core + MongoDB/FerretDB to run and back up |
 | **5. Portainer** | Clones into its own data volume; relative binds need **Business Edition** | No git-stack rollback documented; change ref and redeploy | Agents / Edge agents | Env vars set in Portainer UI, or `stack.env` | Runs today | Already present; CE limits relative paths |
 | **6. Doco-CD** | Immutable export **per revision**; relative-bind data "will be lost" on next revision | Set `reference` to a tag/SHA; old artifacts cached | One instance via Docker contexts (SSH), or one per host | SOPS, or external providers incl. Bitwarden vault | Container | Small; config in `.doco-cd.yml` in the repo |
+| **7. Dockhand** | Fresh clone on every sync, then copies the compose folder into its own stack dir; deletes only files it wrote that nobody changed; relative-bind data in the stack dir survives | No commit pin; per-stack branch override; every deploy recorded | Hawser agent per host (MIT), standard or outbound-only edge mode | DB-stored vars (secret flag), SOPS (age), or providers incl. Bitwarden **Secrets Manager** | Container; Community Apps templates exist | One container (SQLite) + agent; one main developer; source-available (BSL 1.1), free for home labs |
 
 ---
 
@@ -366,7 +368,133 @@ Docs: [doco.cd](https://doco.cd/latest/).
 - **Upkeep.** Low: one container per host (or one total), config in git. Fast
   release cadence means frequent updates.
 
-## 7. Others looked at briefly
+## 7. Dockhand
+
+`Finsys/dockhand`, v1.0.60 (2026-11-28), about 7.3k stars, first commit
+2025-12. A self-hosted Docker management UI that covers the same ground as
+Portainer. Sources: the [user manual](https://dockhand.pro/manual/) (one long
+page; anchors cited below), the [repo](https://github.com/Finsys/dockhand) and its
+source, and the [LICENSE](https://github.com/Finsys/dockhand/blob/main/LICENSE.md).
+
+- **Shape.** One container with the Docker socket. It uses SQLite by default
+  (Postgres optional through `DATABASE_URL`). The manual asks for 512 MB RAM
+  minimum and 1 GB recommended, and says "Do not expose Dockhand to the public
+  internet" ([manual: system requirements, deployment examples](https://dockhand.pro/manual/#system-requirements)).
+- **Working tree (git stacks).** Repos are cloned into `git-repos/` under
+  Dockhand's data dir. Every sync **deletes the clone and clones again**
+  ("Always re-clone to ensure clean state"), then copies the compose file's folder
+  (or a configured context dir) into the stack directory and deploys from there
+  ([src/lib/server/git.ts](https://github.com/Finsys/dockhand/blob/main/src/lib/server/git.ts)).
+  The stack directory is `$DATA_DIR/stacks/<env>/<stack>`, or
+  `STACKS_DIR/<stack>` when `STACKS_DIR` is set
+  ([manual: custom stacks directory](https://dockhand.pro/manual/#stacks-dir)). Git
+  never runs in a directory that holds data.
+- **Untracked / in-tree data.** Removing a file in git deletes it from the stack
+  directory "ONLY when the manifest of files Dockhand wrote on the previous sync
+  lists it, the new clone no longer contains it, AND the bytes on disk still match
+  what Dockhand wrote". "User-created files (volume data) → never in the manifest
+  → untouchable", and `.env`/compose files are never auto-deleted
+  ([src/lib/server/git-deletions.ts](https://github.com/Finsys/dockhand/blob/main/src/lib/server/git-deletions.ts)).
+  This is the closest any tool here comes to a guard against #15. A tracked file
+  edited on the server is not deleted, but the copy step overwrites it on the
+  next sync (*inferred from the copy code, not stated in the docs*).
+- **Relative bind mounts.** They resolve against the stack directory, so
+  `./nextcloud/config` would mean `<stack dir>/cloud/nextcloud/config`, a **new
+  location**, and the existing data would have to be moved there. Data written
+  there survives syncs (see above). Because the daemon resolves paths on the
+  host, the manual says the "simplest and most reliable approach" is to mount
+  the data dir at the same path inside and outside the container
+  ([manual: data storage](https://dockhand.pro/manual/#data-storage)).
+  `${APPDATA_DIR}` binds work unchanged.
+- **Adopting what runs today.** "Stacks > Import" adopts running compose
+  projects in place: "their compose and .env files remain in their original
+  location - they are **not copied**" ([manual: adopting untracked stacks](https://dockhand.pro/manual/#stacks-import)).
+  Directories outside the data dir need `EXTRA_STACK_ROOTS`. So Dockhand could
+  manage the current live checkout with no git involved, as Komodo's
+  "files on host" can. Converting an adopted stack to a git stack copies the
+  on-disk `.env` values into Dockhand's database as **non-secret** variables,
+  unless they are marked secret in the editor
+  ([src/lib/server/stack-attach-core.ts](https://github.com/Finsys/dockhand/blob/main/src/lib/server/stack-attach-core.ts)).
+- **Triggers.** A cron-scheduled auto-sync, or a webhook that redeploys "if there
+  are new commits since the last sync". A sync redeploys only when files under the
+  compose file's folder changed ([manual: git stacks, webhooks](https://dockhand.pro/manual/#stacks-git);
+  `git.ts`). A GitHub webhook needs Dockhand reachable from the internet, which
+  the manual advises against, so here it would be polling.
+- **Rollback.** No rollback command and no commit pin. The git stack follows a
+  branch; the per-stack "Branch" field is an override. It is passed to
+  `git clone --branch`, which also accepts a tag (*not documented as a feature*).
+  "Every deploy is recorded" in a Deploys tab, including failures before compose
+  ran. Restoring a backup brings back files and data, but images are pulled again
+  by tag (so `:latest` can come back newer), and "restoring a git stack restores
+  files, not the git binding" ([manual: backups](https://dockhand.pro/manual/#backups-restore)).
+  The restic-based backups are in beta behind `FEAT_BACKUPS_ENABLED=true`.
+- **Multi-host.** Each remote host runs the **Hawser** agent
+  ([`Finsys/hawser`](https://github.com/Finsys/hawser), MIT). In standard mode
+  "Dockhand connects directly to the Hawser agent"; in edge mode it "initiates an
+  outbound WebSocket connection to Dockhand" ([manual: Hawser modes](https://dockhand.pro/manual/#hawser-modes)).
+  "Source of truth: Compose files live on the Dockhand node", and Hawser writes
+  the files relative binds need onto the remote host. The Pi would therefore run
+  only the agent, and redeploying the Pi would depend on the host that runs
+  Dockhand being up.
+- **Secrets.** Stack variables live in Dockhand's database, with a secret flag
+  (stored encrypted; see [manual: encryption](https://dockhand.pro/manual/#encryption)).
+  External providers: 1Password, Vault, Infisical, Doppler, Bitwarden, Proton,
+  KeePass, Azure Key Vault, Psono, and SOPS (age)
+  ([manual: secrets providers](https://dockhand.pro/manual/#secrets-providers)).
+  The **Bitwarden provider is Bitwarden Secrets Manager** through the official
+  `bws` CLI and a machine-account token, not a personal vault
+  ([src/lib/server/secretproviders/bitwarden.ts](https://github.com/Finsys/dockhand/blob/main/src/lib/server/secretproviders/bitwarden.ts)).
+  With SOPS, "the secrets live in the stack's own env file, and the provider only
+  holds the age key that opens them"; values are injected through the
+  environment, not written to disk. Secrets are "re-resolved on deploy, start,
+  recreate, and service update", not on a plain restart.
+- **Unraid fit.** Plain container. Unraid Community Apps lists templates, which
+  are community-made, not first-party
+  ([CA listing](https://ca.unraid.net/apps/dockhand-0bvxbg60wkik0a),
+  [forum thread](https://forums.unraid.net/topic/196169-dockhand-docker-management-tool/)).
+  The manual doesn't mention Unraid. The data dir (and `STACKS_DIR`) must sit on
+  the array or a pool, mounted at the same path inside the container.
+- **Licensing.** Source-available under **BSL 1.1**, not open source. Each version
+  becomes Apache 2.0 four years after release. Production use is free for
+  "individuals for personal use (home labs, hobby projects)". A paid
+  Commercial License (SMB $499/host/year, Enterprise $1,499/host/year, per
+  [dockhand.pro](https://dockhand.pro/)) is required for production use by
+  businesses and other organisations. The free edition includes git stacks,
+  unlimited environments, scanning, OIDC/SSO and MFA. Paid adds a commercial
+  licence and support; Enterprise adds LDAP/AD, RBAC and audit logging,
+  gated by a license key. No telemetry; the key is validated locally
+  ([LICENSE.md](https://github.com/Finsys/dockhand/blob/main/LICENSE.md)).
+- **Maturity and maintainers.** About a year old and released very often
+  (v1.0.58 to v1.0.60 within twelve days), with around 400 open issues. The
+  licensor is one person (Finsys, Jaroslaw Krochmalski). The top committer has
+  734 commits and the next has 11, so the project effectively rests on one
+  developer. Its schema migrations and `scripts/emergency/` (relocating stack
+  paths, exporting stacks) show the storage layout has changed before.
+
+### Dockhand head-to-head
+
+| | Dockhand | Portainer CE | Compose Manager Plus |
+|---|---|---|---|
+| Git deploy, data safety | Re-clones each time into a separate clone; copies into a stack dir; deletion is limited to files it wrote and nobody changed | Clones into its data volume; docs don't describe deletion behaviour | Persistent clone per stack; never deletes untracked files; refuses an overwrite |
+| Relative binds | Supported (resolve in the stack dir) | **Business Edition only** | Resolve inside the clone |
+| Pre-deploy checks | A Validate action exists ([manual](https://dockhand.pro/manual/#stacks-validate)); not researched | None documented | `compose config`, `.env.example` keys, port/name clashes, dry run |
+| Rollback | No commit pin; deploy history | No git rollback documented | `--commit <id>`, and the old commit is restored if a pre-`up` check fails |
+| Multi-host | Hawser agent (MIT), edge mode | Agent / Edge Agent | Unraid only |
+| Secrets | DB vars, SOPS, 10 providers incl. Bitwarden Secrets Manager | DB vars, `stack.env` | `.env` on disk |
+| Existing stacks | Adopt in place | Not adoptable as git stacks (*unverified*) | Convert in place, keeping project name and `.env` |
+| Licence | BSL 1.1, free for home labs | Zlib (open source) | Not declared on GitHub |
+| Bus factor | One main developer | Company-backed | One main maintainer |
+
+**What Dockhand adds over Portainer CE here:** relative binds without paying,
+the deletion manifest (a direct answer to #15), adopting running stacks in place,
+SOPS and more secret providers, and an outbound-only agent. **What it doesn't add
+over Compose Manager Plus on Unraid:** pre-deploy checks, commit-level rollback
+with automatic revert, and running as a native plugin. Its gain over CMP is
+one tool for both hosts. Like Portainer, it is a UI holding state in its own
+database, and it would become the controller for the stack it runs in, unless it
+sits outside `network-services`.
+
+## 8. Others looked at briefly
 
 - **Arcane** (`getarcaneapp/arcane`, v3.2.0, about 10.7k stars): a Docker
   management UI with a GitOps sync feature that stages files from a temporary
@@ -433,9 +561,9 @@ What it **wouldn't** add:
 ## Open questions for the decision ticket
 
 - Move service data (including the three relative binds in `cloud/`) out of the
-  working tree first? Options 3, 5 (CE) and 6 effectively require it for those
-  binds; options 1, 2 and 4 are safer with it.
-- One mechanism for both hosts (Komodo, Doco-CD, Portainer), or the Unraid plugin
+  working tree first? Options 3, 5 (CE), 6 and 7 effectively require it for those
+  binds (7 at least moves them); options 1, 2 and 4 are safer with it.
+- One mechanism for both hosts (Komodo, Doco-CD, Portainer, Dockhand), or the Unraid plugin
   on Unraid plus something lighter (script or Doco-CD) on the Pi?
 - Is a controller UI wanted, or is a config file plus CLI enough?
 - Where do secrets live: `.env` on disk (backed up), SOPS in the repo, or
