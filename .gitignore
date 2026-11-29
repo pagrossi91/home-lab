@@ -3,7 +3,7 @@
 # =============================================================================
 #  Git holds hand-authored configuration only (compose files, YAML, docs).
 #  Runtime state, databases, caches, and every secret live ONLY in the
-#  Time Capsule backup (see backup_script.sh).
+#  Time Capsule backup (see UNRAID.md → Backup to Time Capsule).
 #
 #  Consequence: a NEW service directory is ignored automatically. To publish
 #  a file from one, add an explicit "!" rule below. Never blanket-allow a
@@ -20,6 +20,10 @@
 !/CLAUDE.md
 !/README.md
 !/UNRAID.md
+# Claude Code project skills only; .claude/settings*.json can hold secrets
+!/.claude/
+/.claude/*
+!/.claude/skills/
 !/cloud/
 !/homeassistant/
 !/media-services/

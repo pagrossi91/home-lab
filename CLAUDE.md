@@ -23,6 +23,42 @@ private to one machine's agent and isn't backed up with the repo.
 
 ---
 
+## 0. This checkout is production
+
+`/mnt/user/appdata/homelab` is not a development clone; it is the live
+appdata. The stacks run from these directories, Compose Manager's array-stop
+hook runs `compose stop` on them, and Docker Stacks Up deploys whatever is in
+this working tree, uncommitted edits included. The Pi's `~/homelab` checkout is
+live the same way.
+
+Anything that rewrites the working tree changes files under running
+containers, and git deletes every file the new commit doesn't track. A
+`git pull` on 2026-10-08 deleted 2,982 files this way, the Recyclarr config
+among them (#15).
+
+- **Keep this checkout on `main`.** Never `git checkout` / `git switch` another
+  branch here, and don't run `reset --hard`, `stash`, `clean`, `rebase`, or
+  `restore .` in it.
+- **Do branch work in a worktree beside it:**
+  `git worktree add ../homelab-wt<issue#> -b <issue#>-<short-name> main`, then
+  `git worktree remove ../homelab-wt<issue#>` once the branch is merged.
+- **Never run `docker compose` in a worktree.** The Compose project name comes
+  from the directory name (or the file's `name:`), so a worktree's
+  `network-services/` *is* the live `network-services` project, and with no
+  `.env` there its mount paths resolve wrong.
+- **The live checkout moves only by `git pull --ff-only` after a merge.**
+  First check what the pull would delete:
+
+  ```bash
+  git fetch origin
+  git diff --name-only --no-renames --diff-filter=D HEAD origin/main
+  ```
+
+  If that lists a file a service still uses, copy it aside and put it back
+  after the pull.
+
+---
+
 ## 1. Never expose real WAN/LAN addresses or secrets
 
 Real WAN hostnames, LAN IPs, credentials, API keys, and tokens must not appear
@@ -89,39 +125,17 @@ no substitution. Replace with a placeholder and say where the real value lives:
 Use `192.168.X.X`, `<LAN_IP>`, or `yourdomain.duckdns.org` in docs and examples.
 
 **Not secret, keep them readable:** Docker bridge addresses (`172.18`–`172.22`
-and `172.31.0.0/24`, see §4) and container names (`mosquitto-mqtt`,
+and `172.31.0.0/24`) and container names (`mosquitto-mqtt`,
 `sonarr`). They describe internal topology, reveal nothing about the network,
 and the config is unreadable without them.
 
 ### `.env.example` files
 
-Every `.env` has a tracked `.env.example` beside it — that pairing is what makes
-the repo replicable:
-
-```
-cloud/.env.example
-homeassistant/.env.example
-homeassistant/secure-remote-access/.env.example
-media-services/.env.example
-network-services/.env.example
-network-services/pi-hole/piholeconfig.env.example
-```
-
-Rules for an example file: **same keys, same order, same comments** as the live
-file. Carry real values through for anything non-secret (timezones, paths,
-UIDs, Docker bridge IPs, service usernames, SMTP host/port) — a template full of
-`changeme` for things that never change is just friction. Replace only
-credentials (`changeme-<what-it-is>`), real LAN/WAN addresses (`192.168.X.X`,
-`yourdomain.duckdns.org`), and personal emails (`you@example.com`).
-
-When you add a key to a `.env`, add it to the example in the same edit. To
-verify parity and catch a live value that slipped into a template:
-
-```bash
-# keys present live but missing from the example
-comm -23 <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' .env      | tr -d = | sort -u) \
-         <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' .env.example | tr -d = | sort -u)
-```
+Every `.env` has a tracked `.env.example` beside it, with the same keys in the
+same order and the same comments; that pairing is what makes the repo
+replicable. Add a key to both in the same change. In the example, replace only
+credentials, real LAN/WAN addresses, and personal emails. The `add-service`
+skill has the full rules and a parity check.
 
 ---
 
@@ -136,20 +150,9 @@ To publish a file from a new service, add a `!` rule, and only when it is both
 replication** (a restore genuinely needs it, and it is not reconstructible from
 the app itself).
 
-Allow-listing a nested path requires un-ignoring each parent directory — git
+Allow-listing a nested path requires un-ignoring each parent directory: git
 does not descend into an excluded directory, so a `!` rule under an ignored
-parent silently does nothing:
-
-```gitignore
-network-services/*
-!network-services/dnscrypt/
-network-services/dnscrypt/*
-!network-services/dnscrypt/proxy/
-network-services/dnscrypt/proxy/*
-!network-services/dnscrypt/proxy/config/
-network-services/dnscrypt/proxy/config/*
-!network-services/dnscrypt/proxy/config/dnscrypt-proxy.toml
-```
+parent silently does nothing (worked example in the `add-service` skill).
 
 The backstop block at the bottom of `.gitignore` (secrets, `*.db`, archives,
 logs, `MediaCover/`) is re-asserted **last** so no `!` rule above can override
@@ -175,80 +178,29 @@ git check-ignore -v --no-index <path>        # confirm a path is covered
 without it a tracked secret looks clean.
 
 **Branches** are named `<issue#>-<short-name>` (e.g. `1-fixed-container-ips`)
-so each one traces back to its issue. Reference the issue in the PR body
+so each one traces back to its issue, and are checked out in a worktree, never
+in the live checkout (§0). Reference the issue in the PR body
 (`Closes #1`) so merging closes it.
 
 ---
 
 ## 3. Backups live in Unraid, not here
 
-The backup job is a **User Scripts** plugin entry, scheduled **weekly**
-(Sundays 04:30 via `/etc/cron.weekly`):
+The weekly backup is the User Scripts entry **Backup to Time Capsule**, with its
+real target in `/boot/config/homelab-backup.conf` (`chmod 600`). It is
+deliberately **not** mirrored into the repo: the plugin owns it, and `/boot` is
+itself backed up. Do not re-add `backup_script.sh` here.
 
-```
-/boot/config/plugins/user.scripts/scripts/Backup to Time Capsule/script
-/boot/config/plugins/user.scripts/schedule.json          # frequency: weekly
-/boot/config/homelab-backup.conf                         # real LAN target, chmod 600
-```
+The Time Capsule share holds every secret on the server; anyone with its
+password or the disk itself has them all.
 
-This is deliberately **not** mirrored into the repo — the plugin owns it, and
-`/boot` is itself backed up. Do not re-add `backup_script.sh` here.
+Unraid and the Pi are the LAN's only DNS servers. **Never let both hosts'
+Pi-holes be down at once.** The backup and the stack scripts stop Unraid's
+`network-services` only while the Pi's Pi-hole answers.
 
-Change the schedule in the Unraid UI. If editing `schedule.json` by hand, also
-copy it to `/tmp/user.scripts/schedule.json` — the runtime reads the cached copy
-and only refreshes it when missing.
-
-**What it backs up** (the bar: everything needed to rebuild the configuration
-as it was; not history, logs, caches, or anything an app re-downloads):
-
-```
-<TC share>/
-├── unraid-backups/
-│   ├── usb-config/           /boot
-│   ├── appdata/              /mnt/user/appdata, minus excludes
-│   ├── immich-db/            newest nightly Immich dump (its Postgres is on
-│   │                         the array, outside appdata)
-│   ├── permissions.txt.gz    mode/uid/gid of every appdata file
-│   └── _versions/<date>/     files replaced or deleted, kept 30 days
-└── rpi3-backups/
-    ├── network-services/     the Pi's ~/homelab/network-services, pulled over
-    │                         SSH as rpi3 (read-only on the Pi)
-    ├── permissions.txt.gz
-    └── _versions/<date>/
-```
-
-Excluded: `.git`, `MediaCover/`, logs, Plex cache/transcodes, Immich ML cache,
-Pi-hole's query log (`pihole-FTL.db`), its compiled blocklists (`gravity*.db`,
-`listsCache/`; subscriptions and allow/deny lists are kept in
-`gravity_backups/`, and `pihole -g` rebuilds the rest), and Home Assistant
-history (`mariadb-ha/`, InfluxDB's `engine/`; InfluxDB's users, buckets and
-tokens are kept). Plex `Metadata/` and `Plug-in Support/` are **kept**: the
-latter holds watch history and is not regenerable. On the Pi, `swag/` is also
-skipped (a copy of Unraid's).
-
-**Restoring permissions:** the share keeps neither modes nor owners, so a
-restored WireGuard or SWAG key would come back world-readable. After copying
-files back, run from `/mnt/user/appdata` (Unraid) or `/home/rpi3` (Pi, with
-sudo):
-
-```bash
-zcat <backup>/permissions.txt.gz | while read -r m u g p; do
-  [ -e "$p" ] && chown -h "$u:$g" "$p" && chmod "$m" "$p"; done
-```
-
-rsync runs with `--modify-window=1`: the Time Capsule keeps whole-second
-timestamps, and without it every file looks changed each week.
-
-**Transport:** the Time Capsule runs its own Samba server (since 2026-09), so
-it is mounted `vers=3.1.1,seal`: password-authenticated and encrypted on the
-wire. That Samba refuses SMBv1, so the old `vers=1.0,sec=none` mount fails with
-`mount error(95)`. The share still holds every secret on the server; anyone
-with its password or the disk itself has them all.
-
-**DNS guard:** Unraid and the Pi are the LAN's only DNS servers. The script stops
-`network-services` only while the Pi's Pi-hole answers (`PI_DNS_HOST` in
-`homelab-backup.conf`), and a watchdog restarts it early if the Pi stops
-answering. Never let both hosts' Pi-holes be down at once.
+What the backup copies and excludes, how it mounts the share, and how to
+restore (permissions included) are in
+[UNRAID.md → Backup to Time Capsule](UNRAID.md#backup-to-time-capsule).
 
 ---
 
@@ -261,29 +213,11 @@ Order: **up** `network-services` → `cloud` → `homeassistant` → `media-serv
 **Every container has a fixed address on every network it joins.** Docker
 picks automatic addresses from the whole subnet unless told otherwise, so
 sooner or later one lands on an address another container has fixed, and that
-container fails with `Address already in use` (issue #1). So:
-
-| Network | Fixed addresses | `ip_range` (automatic only) |
-|---|---|---|
-| `/16` networks (`172.18`–`172.22`) | `172.X.0.2`–`172.X.0.254` | `172.X.1.0/24` |
-| `wg_network` (`172.31.0.0/24`) | `.2`–`.127` | `172.31.0.128/25` |
-
-For a new service, pick a free `172.X.0.x` and add `ipv4_address`, written the
-way its neighbours are: an `*_STATIC_IP` key in `network-services` and
-`media-services` (add it to `.env.example` too; for `network-services`, to the
-Pi's `.env` as well, same value), a literal in `homeassistant` and `cloud`.
-Leave gaps between groups so related services can sit together. A service
-without one still starts, from the range, but give it one anyway.
-
-Compose does **not** notice a changed `ip_range` or subnet on an existing
-network; it silently keeps the old one. Changing either needs a full Docker
-Stacks Down/Up (and `docker compose down`/`up` of `network-services` on the
-Pi), then `docker network inspect` to confirm.
-
-The weekly backup runs with `STOP_STACKS=1`, so databases (Plex, `*arr` sqlite,
-MariaDB, InfluxDB, Nextcloud) are copied with their stacks down. The exception is
-`network-services`, which is copied live if the Pi's Pi-hole isn't answering (DNS
-guard, §3). With `STOP_STACKS=0` everything is copied live.
+container fails with `Address already in use` (issue #1). Automatic addresses
+come only from each network's separate `ip_range`. Compose does **not** notice
+a changed `ip_range` or subnet on an existing network: it silently keeps the
+old one. The address ranges, how each stack writes an address, and the
+Down/Up a network change needs are in the `add-service` skill.
 
 ---
 
