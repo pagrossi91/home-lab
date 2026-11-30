@@ -43,3 +43,17 @@ _Avoid_: secrets dir, private repo (it is versioned, but never published)
 **Value store**:
 A stack's single file of named values, secret or not, in the private home. Tracked config refers to the values by name and never holds them itself.
 _Avoid_: env file, secrets file
+
+## Shipping a change
+
+**Deploy**:
+Bringing a host's live checkout and running stacks up to a newer commit on `main`. A merge approves it; a deploy carries it out on one host.
+_Avoid_: release, pull (a pull is one step of a deploy)
+
+**Last-known-good**:
+The most recent commit that passed verification after being deployed on a given host. Each host has its own, and it covers config and image versions, not service data.
+_Avoid_: stable, release, known-good tag
+
+**Rollback**:
+Returning a host to its last-known-good by adding commits that undo everything since, then deploying. History only moves forward.
+_Avoid_: reset, revert (one revert commit is the tool, not the act)
