@@ -19,11 +19,19 @@ Tracked config that the app can also write at runtime (e.g. Home Assistant's UI-
 _Avoid_: app-managed config, generated config
 
 **Drift**:
-The difference between app-editable config in a live checkout and what git records.
+The difference between the running copy of app-editable config and what git records.
 
 **Service data**:
 State an app owns and that is never tracked: databases, caches, internal stores.
 _Avoid_: appdata (ambiguous with the Unraid share)
 
+**Data directory**:
+A stack's home for its service data, kept outside the live checkout so no git operation can reach it. It holds what the services did with your intent; nothing in it is edited by hand.
+_Avoid_: appdata dir, volume
+
 **Secret**:
 A credential, key, token, or real LAN/WAN address that must not be published.
+
+**Private config**:
+Hand-authored config that must not be published, because it is or contains a secret (e.g. a reverse-proxy conf holding a LAN address). It is intent, like tracked config, and has its own home, apart from both the checkout and the data directory.
+_Avoid_: secrets file (a private config file is mostly not secret)
