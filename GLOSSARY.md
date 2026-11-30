@@ -33,5 +33,13 @@ _Avoid_: appdata dir, volume
 A credential, key, token, or real LAN/WAN address that must not be published.
 
 **Private config**:
-Hand-authored config that must not be published, because it is or contains a secret (e.g. a reverse-proxy conf holding a LAN address). It is intent, like tracked config, and has its own home, apart from both the checkout and the data directory.
+Hand-authored config that must not be published, because it is or contains a secret (e.g. a reverse-proxy conf holding a LAN address). It is intent, like tracked config, and lives in the private home.
 _Avoid_: secrets file (a private config file is mostly not secret)
+
+**Private home**:
+The one place a host keeps its private config, beside the checkout and apart from both the checkout and the data directory. Each checkout finds its private home next to it.
+_Avoid_: secrets dir, private repo (it is versioned, but never published)
+
+**Value store**:
+A stack's single file of named values, secret or not, in the private home. Tracked config refers to the values by name and never holds them itself.
+_Avoid_: env file, secrets file
