@@ -26,8 +26,12 @@ State an app owns and that is never tracked: databases, caches, internal stores.
 _Avoid_: appdata (ambiguous with the Unraid share)
 
 **Data directory**:
-A stack's home for its service data, kept outside the live checkout so no git operation can reach it. It holds what the services did with your intent; nothing in it is edited by hand.
+A stack's home for its service data, kept outside the live checkout so no git operation can reach it. It holds what the services did with your intent; people change it only through interventions.
 _Avoid_: appdata dir, volume
+
+**Intervention**:
+A hand action on service data or a running container (lifting an IP ban, a restart, clearing a cache) that fixes the system's state without changing intent. It leaves no record in git; if it exposes a config mistake, the lasting fix is a change to tracked or private config.
+_Avoid_: hotfix, manual change
 
 **Secret**:
 A credential, key, token, or real LAN/WAN address that must not be published.
