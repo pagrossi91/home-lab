@@ -7,7 +7,7 @@
       min_mireds: 153
       max_mireds: 500
       effect_list:
-      - None
+      - 'off'
       - candle
       - fire
       - prism
@@ -17,7 +17,7 @@
       supported_color_modes:
       - color_temp
       - xy
-      effect: None
+      effect: 'off'
       color_mode: color_temp
       brightness: 63
       color_temp_kelvin: 2000

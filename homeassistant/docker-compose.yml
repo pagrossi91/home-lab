@@ -14,7 +14,7 @@ networks:
 services:
   homeassistant:
     container_name: home-assistant
-    image: homeassistant/home-assistant:2026.10.0 # stable
+    image: homeassistant/home-assistant:2026.12.2 # stable
     hostname: homeassistant-docker
     networks: 
       homeassistant_network:
